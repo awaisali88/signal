@@ -17,9 +17,14 @@ const isPublicRoute = createRouteMatcher([
   "/.well-known/(.*)",
 ]);
 
-export const proxy = clerkMiddleware(async (auth, request) => {
-  if (!isPublicRoute(request)) await auth.protect();
-});
+export const proxy = clerkMiddleware(
+  async (auth, request) => {
+    if (!isPublicRoute(request)) await auth.protect();
+  },
+  // CLERK_DEBUG=true prints Clerk's auth decisions (handshake, signed-out
+  // reasons) to the server log. Read at runtime, so it needs a restart only.
+  { debug: process.env.CLERK_DEBUG === "true" },
+);
 
 export const config = {
   matcher: [
