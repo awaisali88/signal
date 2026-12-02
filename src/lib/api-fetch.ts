@@ -5,7 +5,9 @@ import { toast } from "sonner";
 interface ClerkWindow {
   Clerk?: {
     loaded?: boolean;
-    session?: { getToken: () => Promise<string | null> };
+    session?: {
+      getToken: (opts?: { skipCache?: boolean }) => Promise<string | null>;
+    };
   };
 }
 
@@ -19,8 +21,14 @@ interface ClerkWindow {
  *
  * `getToken()` returns the cached token and transparently refreshes it when it
  * is close to expiring, so calling this per request is the point — not waste.
+ *
+ * `skipCache` forces a new token from Clerk. Browsers that freeze background
+ * tabs (Edge "sleeping tabs", Chrome memory saver) stop Clerk's refresh timer,
+ * so a tab that wakes up can hand out a token that has already expired.
  */
-export async function getSessionToken(): Promise<string | null> {
+export async function getSessionToken(
+  opts: { skipCache?: boolean } = {},
+): Promise<string | null> {
   if (typeof window === "undefined") return null;
 
   const w = window as unknown as ClerkWindow;
@@ -29,7 +37,11 @@ export async function getSessionToken(): Promise<string | null> {
     await new Promise((resolve) => setTimeout(resolve, 50));
   }
 
-  return (await w.Clerk?.session?.getToken()) ?? null;
+  return (
+    (await w.Clerk?.session?.getToken(
+      opts.skipCache ? { skipCache: true } : undefined,
+    )) ?? null
+  );
 }
 
 // Several calls can fail together (e.g. Send All fires one request per draft).
@@ -71,11 +83,20 @@ export async function apiFetch(
   input: string,
   init: RequestInit = {},
 ): Promise<Response> {
-  const token = await getSessionToken();
-  const headers = new Headers(init.headers);
-  if (token) headers.set("Authorization", `Bearer ${token}`);
+  const send = (token: string | null) => {
+    const headers = new Headers(init.headers);
+    if (token) headers.set("Authorization", `Bearer ${token}`);
+    return fetch(input, { ...init, headers });
+  };
 
-  const res = await fetch(input, { ...init, headers });
+  const token = await getSessionToken();
+  let res = await send(token);
+  // The cached token itself can be stale after the browser froze the tab;
+  // one retry with a token minted now before calling the session dead.
+  if (res.status === 401 && token) {
+    const fresh = await getSessionToken({ skipCache: true });
+    if (fresh && fresh !== token) res = await send(fresh);
+  }
   if (res.status === 401) reportExpiredSession();
 
   return res;

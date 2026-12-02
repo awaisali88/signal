@@ -48,6 +48,12 @@ services:
       JOBS_BASE_URL: http://localhost:3000
     extra_hosts:
       - "host.docker.internal:host-gateway"
+    # Public resolvers: some ISP/router DNS servers time out on long CNAME
+    # chains (e.g. Browserbase's connect.*.browserbase.com -> AWS ELB), which
+    # breaks Stagehand sessions with EAI_AGAIN. Override with SIGNAL_DNS_*.
+    dns:
+      - ${SIGNAL_DNS_1:-1.1.1.1}
+      - ${SIGNAL_DNS_2:-8.8.8.8}
     healthcheck:
       test:
         [

@@ -247,17 +247,44 @@ export async function stagehandModelOptions(recipeModel?: string): Promise<
       },
     };
   }
-  const { AISdkClient } = await import("@browserbasehq/stagehand");
+  // Stagehand 3.x bundles AI SDK 5 and only accepts LanguageModelV2 models,
+  // while getModel() returns AI SDK 6 (v3) models. So Stagehand gets its own
+  // model from @ai-sdk/openai-compatible 1.x (an AI SDK 5 provider) over
+  // Chat Completions, which both OpenAI and OpenRouter serve.
+  const [{ AISdkClient }, { createOpenAICompatible }] = await Promise.all([
+    import("@browserbasehq/stagehand"),
+    import("@ai-sdk/openai-compatible-v2"),
+  ]);
   const override =
     recipeModel &&
     !recipeModel.startsWith("anthropic/") &&
     provider === "openai"
       ? recipeModel.replace(/^openai\//, "")
       : undefined;
+  const compat = createOpenAICompatible({
+    name: provider,
+    apiKey,
+    // Send a json_schema response_format. In plain JSON mode Claude via
+    // OpenRouter answers in prose ("Here is the link: ...") and Stagehand's
+    // extract/observe fail with "could not parse the response".
+    supportsStructuredOutputs: true,
+    baseURL:
+      provider === "openrouter"
+        ? (env("OPENROUTER_BASE_URL") ?? OPENROUTER_BASE_URL)
+        : (env("OPENAI_BASE_URL") ?? "https://api.openai.com/v1"),
+    ...(provider === "openrouter"
+      ? {
+          headers: {
+            "HTTP-Referer":
+              env("NEXT_PUBLIC_APP_URL") ?? "http://localhost:3000",
+            "X-Title": "Signal",
+          },
+        }
+      : {}),
+  });
   return {
     llmClient: new AISdkClient({
-      // Stagehand bundles its own copy of the AI SDK types.
-      model: getModel(override ?? "BROWSER") as never,
+      model: compat.chatModel(override ?? resolveModelId("BROWSER")),
     }),
   };
 }

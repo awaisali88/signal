@@ -21,10 +21,21 @@ export const createClient = () =>
   createBrowserClient(supabaseUrl!, supabaseKey!, {
     global: {
       fetch: async (input, init = {}) => {
+        const send = (token: string | null) => {
+          const headers = new Headers(init.headers);
+          if (token) headers.set("Authorization", `Bearer ${token}`);
+          return fetch(input, { ...init, headers });
+        };
         const token = await getSessionToken();
-        const headers = new Headers(init.headers);
-        if (token) headers.set("Authorization", `Bearer ${token}`);
-        return fetch(input, { ...init, headers });
+        const res = await send(token);
+        // A tab the browser froze in the background can wake with an expired
+        // cached token; PostgREST answers 401 and the page reads it as "not
+        // found". Retry once with a token minted now.
+        if (res.status === 401 && token) {
+          const fresh = await getSessionToken({ skipCache: true });
+          if (fresh && fresh !== token) return send(fresh);
+        }
+        return res;
       },
     },
   });

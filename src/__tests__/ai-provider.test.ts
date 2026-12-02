@@ -119,8 +119,31 @@ describe("AI provider switch", () => {
       },
     });
 
-    setEnv({ AI_PROVIDER: "openrouter", OPENROUTER_API_KEY: "test-key" });
-    const opts = await stagehandModelOptions("anthropic/claude-sonnet-4-6");
-    expect("llmClient" in opts).toBe(true);
-  });
+    // Stagehand 3.x bundles AI SDK 5, which rejects anything but v2 models
+    // ("Unsupported model version v3"), so check the version it receives.
+    for (const [provider, key] of [
+      ["openrouter", "OPENROUTER_API_KEY"],
+      ["openai", "OPENAI_API_KEY"],
+    ] as const) {
+      setEnv({ AI_PROVIDER: provider, [key]: "test-key" });
+      const opts = await stagehandModelOptions("anthropic/claude-sonnet-4-6");
+      expect("llmClient" in opts).toBe(true);
+      const model = (
+        opts as unknown as {
+          llmClient: {
+            model: {
+              specificationVersion: string;
+              modelId: string;
+              supportsStructuredOutputs?: boolean;
+            };
+          };
+        }
+      ).llmClient.model;
+      expect(model.specificationVersion).toBe("v2");
+      expect(model.modelId).toBe(DEFAULT_MODELS[provider].BROWSER);
+      // JSON mode lets Claude answer in prose; Stagehand needs schema output.
+      expect(model.supportsStructuredOutputs).toBe(true);
+    }
+    // A cold import of Stagehand can take longer than vitest's 5s default.
+  }, 30_000);
 });
