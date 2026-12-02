@@ -12,7 +12,10 @@ vi.mock("ai", async (importOriginal) => ({
   ...(await importOriginal<typeof import("ai")>()),
   generateObject: (...args: unknown[]) => generateObjectMock(...args),
 }));
-vi.mock("@ai-sdk/anthropic", () => ({ anthropic: () => "model" }));
+vi.mock("@/lib/ai/provider", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/ai/provider")>()),
+  getModel: () => "model",
+}));
 vi.mock("@/lib/utils/timeout", () => ({ llmTimeout: () => undefined }));
 vi.mock("@/lib/services/cost-tracker", () => ({
   trackUsage: vi.fn(),

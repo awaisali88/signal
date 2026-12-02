@@ -1,4 +1,4 @@
-import { anthropic } from "@ai-sdk/anthropic";
+import { getModel } from "@/lib/ai/provider";
 import { generateObject } from "ai";
 
 import { getAdminClient } from "@/lib/supabase/admin";
@@ -359,7 +359,7 @@ async function learnForUser(
     async () => {
       const { object, usage } = await generateObject({
         abortSignal: llmTimeout(),
-        model: anthropic(MODELS.STRUCTURED),
+        model: getModel(MODELS.STRUCTURED),
         schema: apiSafeSchema(LearningAnalysisSchema),
         prompt,
       });

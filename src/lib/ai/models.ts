@@ -1,11 +1,26 @@
-export const MODELS = {
-  AGENT: "claude-sonnet-4-6",
-  CHAT: "claude-sonnet-4-6",
+import { modelIdFor, type ModelRole } from "./provider";
 
-  EMAIL: "claude-opus-5",
+/**
+ * Model id per task role for the active AI provider (AI_PROVIDER).
+ *
+ * Each value is resolved on read, so it follows AI_PROVIDER and any
+ * AI_MODEL_<ROLE> override. Pass these to getModel() from ./provider.
+ */
+function role(name: ModelRole) {
+  return {
+    get: () => modelIdFor(name),
+    enumerable: true,
+  } as const;
+}
 
-  BROWSER: "claude-sonnet-4-6",
-  STRUCTURED: "claude-sonnet-4-6",
-
-  LIGHT: "claude-haiku-4-5-20251001",
-} as const;
+export const MODELS = Object.defineProperties(
+  {} as Readonly<Record<ModelRole, string>>,
+  {
+    AGENT: role("AGENT"),
+    CHAT: role("CHAT"),
+    EMAIL: role("EMAIL"),
+    BROWSER: role("BROWSER"),
+    STRUCTURED: role("STRUCTURED"),
+    LIGHT: role("LIGHT"),
+  },
+);

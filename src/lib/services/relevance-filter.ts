@@ -1,4 +1,4 @@
-import { anthropic } from "@ai-sdk/anthropic";
+import { getModel } from "@/lib/ai/provider";
 import { generateObject } from "ai";
 import { llmTimeout } from "@/lib/utils/timeout";
 import { z } from "zod";
@@ -55,7 +55,7 @@ export async function filterRelevantResults(
   try {
     const { object, usage } = await generateObject({
       abortSignal: llmTimeout(),
-      model: anthropic(MODELS.LIGHT),
+      model: getModel(MODELS.LIGHT),
       schema: apiSafeSchema(
         z.object({
           relevant: z

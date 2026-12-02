@@ -1,4 +1,4 @@
-import { anthropic } from "@ai-sdk/anthropic";
+import { getModel } from "@/lib/ai/provider";
 import { generateObject } from "ai";
 import { z } from "zod";
 
@@ -255,7 +255,7 @@ ${wrapUntrusted(body)}`;
   try {
     const { object, usage } = await generateObject({
       abortSignal: llmTimeout(),
-      model: anthropic(MODEL_ID),
+      model: getModel(MODEL_ID),
       schema: apiSafeSchema(ResearchedFactsSchema),
       system: EXTRACTION_SYSTEM,
       prompt,

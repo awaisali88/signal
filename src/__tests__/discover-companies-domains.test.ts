@@ -23,7 +23,10 @@ vi.mock("ai", async (importOriginal) => ({
   // reachable from the test.
   tool: (definition: unknown) => definition,
 }));
-vi.mock("@ai-sdk/anthropic", () => ({ anthropic: () => "model" }));
+vi.mock("@/lib/ai/provider", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/ai/provider")>()),
+  getModel: () => "model",
+}));
 
 /** One directory page to scrape, which is what the extraction step reads. */
 const exaSearch = vi.fn(async () => ({

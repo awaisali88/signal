@@ -1,4 +1,4 @@
-import { anthropic } from "@ai-sdk/anthropic";
+import { getModel } from "@/lib/ai/provider";
 import { generateObject } from "ai";
 import { z } from "zod";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -217,7 +217,7 @@ export async function generateVoiceBatch(
     async () => {
       const { object } = await generateObject({
         abortSignal: llmTimeout(),
-        model: anthropic(MODELS.EMAIL),
+        model: getModel(MODELS.EMAIL),
         schema: apiSafeSchema(BatchSchema),
         system: buildBatchSystem(campaign, senderContext, recipient),
         prompt: buildBatchPrompt(input.transcript, input.count),
@@ -294,7 +294,7 @@ async function writeSkill(
     async () => {
       const { object } = await generateObject({
         abortSignal: llmTimeout(),
-        model: anthropic(MODELS.EMAIL),
+        model: getModel(MODELS.EMAIL),
         schema: apiSafeSchema(SkillSchema),
         system: buildSkillSystem(
           campaign,

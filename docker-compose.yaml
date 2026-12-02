@@ -1,43 +1,95 @@
 # Signal self-host.
 #
-# This compose file runs the Next.js app only. Bring your own Supabase —
-# either a hosted project (https://supabase.com) or a local stack via
-# `supabase start`.
+# Runs the Next.js app plus a small cron sidecar that drives the job queue.
+# Supabase is NOT in this file: bring your own, either a hosted project or the
+# local stack from `npx supabase@2.122.1 start` (see docs/self-host-docker.md).
 #
-# Minimal setup:
-#   cp .env.example .env
-#   # fill in SUPABASE_* and ANTHROPIC_API_KEY at minimum
-#   docker compose up -d
+#   cp .env.example .env      # fill in Supabase, Clerk and one AI provider key
+#   docker compose up -d --build
 #
-# The app will be reachable at http://localhost:3000.
+# The app is reachable at http://localhost:${SIGNAL_PORT:-3100}.
+
+x-public-build-args: &public-build-args
+  # NEXT_PUBLIC_* values are baked into the bundle at build time, so changing
+  # any of them needs `docker compose up -d --build`.
+  NEXT_PUBLIC_SUPABASE_URL: ${NEXT_PUBLIC_SUPABASE_URL}
+  NEXT_PUBLIC_SUPABASE_PUBLISHABLE_DEFAULT_KEY: ${NEXT_PUBLIC_SUPABASE_PUBLISHABLE_DEFAULT_KEY}
+  NEXT_PUBLIC_APP_URL: ${NEXT_PUBLIC_APP_URL:-http://localhost:3100}
+  NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: ${NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY}
+  NEXT_PUBLIC_CLERK_SIGN_IN_URL: ${NEXT_PUBLIC_CLERK_SIGN_IN_URL:-/login}
+  NEXT_PUBLIC_CLERK_SIGN_UP_URL: ${NEXT_PUBLIC_CLERK_SIGN_UP_URL:-/signup}
+  NEXT_PUBLIC_CLERK_SIGN_IN_FALLBACK_REDIRECT_URL: ${NEXT_PUBLIC_CLERK_SIGN_IN_FALLBACK_REDIRECT_URL:-/}
+  NEXT_PUBLIC_CLERK_SIGN_UP_FALLBACK_REDIRECT_URL: ${NEXT_PUBLIC_CLERK_SIGN_UP_FALLBACK_REDIRECT_URL:-/}
+  NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN: ${NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN:-}
+  NEXT_PUBLIC_POSTHOG_HOST: ${NEXT_PUBLIC_POSTHOG_HOST:-}
 
 services:
   app:
     build:
       context: .
       dockerfile: Dockerfile
-      args:
-        # Build-time env (inlined into the client bundle).
-        NEXT_PUBLIC_SUPABASE_URL: ${NEXT_PUBLIC_SUPABASE_URL}
-        NEXT_PUBLIC_SUPABASE_PUBLISHABLE_DEFAULT_KEY: ${NEXT_PUBLIC_SUPABASE_PUBLISHABLE_DEFAULT_KEY}
-        NEXT_PUBLIC_APP_URL: ${NEXT_PUBLIC_APP_URL:-http://localhost:3000}
-    image: signal:latest
+      args: *public-build-args
+    image: signal:local
     restart: unless-stopped
     ports:
-      - "${PORT:-3000}:3000"
+      - "127.0.0.1:${SIGNAL_PORT:-3100}:3000"
     env_file:
       - .env
     environment:
       NODE_ENV: production
+      # Next listens on 3000 inside the container; SIGNAL_PORT is the host side.
+      PORT: "3000"
+      AI_PROVIDER: ${AI_PROVIDER:-anthropic}
+      # The browser reaches Supabase on the host port; the server inside this
+      # container reaches it through the Docker host gateway. For a hosted
+      # Supabase project, leave SUPABASE_INTERNAL_URL unset in .env.
+      SUPABASE_INTERNAL_URL: ${SUPABASE_INTERNAL_URL:-}
+      # The job tick calls /api/jobs/run on itself, inside the container.
+      JOBS_BASE_URL: http://localhost:3000
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     healthcheck:
       test:
         [
           "CMD",
           "node",
           "-e",
-          "require('http').get('http://localhost:3000/api/health', (r) => process.exit(r.statusCode === 200 ? 0 : 1))",
+          "require('http').get('http://localhost:3000/api/health', (r) => process.exit(r.statusCode === 200 ? 0 : 1)).on('error', () => process.exit(1))",
         ]
       interval: 30s
       timeout: 5s
       retries: 3
-      start_period: 20s
+      start_period: 30s
+
+  # Replaces Vercel Cron: calls the job dispatcher once a minute. The queue
+  # stays off (401) until CRON_SECRET is set in .env.
+  cron:
+    image: mirror.gcr.io/curlimages/curl:8.11.1
+    restart: unless-stopped
+    depends_on:
+      app:
+        condition: service_healthy
+    environment:
+      CRON_SECRET: ${CRON_SECRET:-}
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        if [ -z "$$CRON_SECRET" ]; then
+          echo "CRON_SECRET is empty: scheduled jobs are disabled. Set it in .env."
+          exec sleep infinity
+        fi
+        while true; do
+          curl -fsS -m 55 -H "Authorization: Bearer $$CRON_SECRET" http://app:3000/api/jobs/tick \
+            || echo "tick failed"
+          echo
+          sleep 60
+        done
+
+# A fixed subnet, so the stack still starts on hosts where Docker's automatic
+# address pools are exhausted ("all predefined address pools have been fully
+# subnetted"). Change SIGNAL_DOCKER_SUBNET in .env if it clashes with a network you use.
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: ${SIGNAL_DOCKER_SUBNET:-10.201.1.0/24}

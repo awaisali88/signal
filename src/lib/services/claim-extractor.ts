@@ -1,4 +1,4 @@
-import { anthropic } from "@ai-sdk/anthropic";
+import { getModel } from "@/lib/ai/provider";
 import { generateObject } from "ai";
 import { z } from "zod";
 import { llmTimeout } from "@/lib/utils/timeout";
@@ -69,7 +69,7 @@ export async function extractClaims(
   try {
     const { object, usage } = await generateObject({
       abortSignal: llmTimeout(),
-      model: anthropic(MODELS.LIGHT),
+      model: getModel(MODELS.LIGHT),
       schema: apiSafeSchema(
         z.object({
           claims: z.array(

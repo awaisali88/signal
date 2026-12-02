@@ -55,6 +55,63 @@ export interface Integration {
   fixHint?: string;
 }
 
+/**
+ * The LLM key that matters depends on AI_PROVIDER (see src/lib/ai/provider.ts).
+ * Kept inline rather than imported so this module stays free of SDK imports,
+ * since client components import it too.
+ */
+const AI_PROVIDER_INFO = {
+  anthropic: {
+    name: "Anthropic",
+    env: "ANTHROPIC_API_KEY",
+    signupUrl: "https://console.anthropic.com",
+    keysUrl: "https://console.anthropic.com/settings/keys",
+  },
+  openai: {
+    name: "OpenAI",
+    env: "OPENAI_API_KEY",
+    signupUrl: "https://platform.openai.com",
+    keysUrl: "https://platform.openai.com/api-keys",
+  },
+  openrouter: {
+    name: "OpenRouter",
+    env: "OPENROUTER_API_KEY",
+    signupUrl: "https://openrouter.ai",
+    keysUrl: "https://openrouter.ai/settings/keys",
+  },
+} as const;
+
+function activeAIProvider() {
+  const raw = (process.env.AI_PROVIDER ?? "").trim().toLowerCase();
+  return raw in AI_PROVIDER_INFO
+    ? AI_PROVIDER_INFO[raw as keyof typeof AI_PROVIDER_INFO]
+    : AI_PROVIDER_INFO.anthropic;
+}
+
+const aiIntegration: Integration = {
+  id: "anthropic",
+  get name() {
+    return `AI provider (${activeAIProvider().name})`;
+  },
+  category: "ai",
+  severity: "required",
+  feature: "Chat, enrichment, email drafts",
+  consequence:
+    "Every chat request will fail with a 500. The agent and email composer are non-functional.",
+  get envVars() {
+    return [activeAIProvider().env];
+  },
+  get signupUrl() {
+    return activeAIProvider().signupUrl;
+  },
+  get keysUrl() {
+    return activeAIProvider().keysUrl;
+  },
+  get fixHint() {
+    return `Set AI_PROVIDER (anthropic | openai | openrouter) and add ${activeAIProvider().env} to .env`;
+  },
+};
+
 export const INTEGRATIONS: Integration[] = [
   // ─── REQUIRED ────────────────────────────────────────────────────────────
   {
@@ -94,19 +151,7 @@ export const INTEGRATIONS: Integration[] = [
     keysUrl: "https://supabase.com/dashboard (Project Settings → API)",
     fixHint: "Run `pnpm setup` or paste keys into .env.local",
   },
-  {
-    id: "anthropic",
-    name: "Anthropic",
-    category: "ai",
-    severity: "required",
-    feature: "Chat, enrichment, email drafts",
-    consequence:
-      "Every chat request will fail with a 500. The agent and email composer are non-functional.",
-    envVars: ["ANTHROPIC_API_KEY"],
-    signupUrl: "https://console.anthropic.com",
-    keysUrl: "https://console.anthropic.com/settings/keys",
-    fixHint: "Add `ANTHROPIC_API_KEY=sk-ant-api...` to .env.local",
-  },
+  aiIntegration,
 
   // ─── OPTIONAL ────────────────────────────────────────────────────────────
   {

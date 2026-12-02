@@ -6,7 +6,10 @@ import { getCurrentIdentity } from "@/lib/auth/identity";
 import { signSupabaseJwt } from "@/lib/auth/supabase-jwt";
 import { withTimeout } from "@/lib/utils/timeout";
 
-const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+// SUPABASE_INTERNAL_URL lets a containerised server reach Supabase by a
+// different address than the browser (NEXT_PUBLIC_* is baked in at build).
+const supabaseUrl =
+  process.env.SUPABASE_INTERNAL_URL || process.env.NEXT_PUBLIC_SUPABASE_URL;
 const supabaseKey = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_DEFAULT_KEY;
 
 let warnedKeyless = false;

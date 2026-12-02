@@ -1,6 +1,6 @@
 import { generateObject } from "ai";
 import { llmTimeout } from "@/lib/utils/timeout";
-import { anthropic } from "@ai-sdk/anthropic";
+import { getModel } from "@/lib/ai/provider";
 import {
   ComposedEmailSchema,
   buildComposeUserPrompt,
@@ -57,7 +57,7 @@ export async function composeEmail(
   const attempt = await generateWithRetry(async () => {
     const { object, usage } = await generateObject({
       abortSignal: llmTimeout(),
-      model: anthropic(MODELS.EMAIL),
+      model: getModel(MODELS.EMAIL),
       schema: apiSafeSchema(ComposedEmailSchema),
       // The cache breakpoint rides ON the system message, not in call-level
       // providerOptions: the call-level form maps to top-level auto-cache,

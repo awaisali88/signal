@@ -11,7 +11,7 @@
  *   pnpm tsx scripts/try-swipe-prompts.ts            # uses your latest campaign
  *   pnpm tsx scripts/try-swipe-prompts.ts <uuid>     # a specific one
  */
-import { anthropic } from "@ai-sdk/anthropic";
+import { getModel } from "@/lib/ai/provider";
 import { config } from "dotenv";
 import { generateObject } from "ai";
 import type { z } from "zod";
@@ -47,7 +47,7 @@ async function generate<T>(
 ): Promise<T> {
   try {
     const { object } = await generateObject({
-      model: anthropic(MODELS.EMAIL),
+      model: getModel(MODELS.EMAIL),
       schema,
       system,
       prompt,

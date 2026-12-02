@@ -1,4 +1,4 @@
-import { anthropic } from "@ai-sdk/anthropic";
+import { getModel } from "@/lib/ai/provider";
 import { generateObject } from "ai";
 import { llmTimeout } from "@/lib/utils/timeout";
 import { z } from "zod";
@@ -83,7 +83,7 @@ export async function classifyPeople(
 
     const { object, usage } = await generateObject({
       abortSignal: llmTimeout(),
-      model: anthropic(MODELS.STRUCTURED),
+      model: getModel(MODELS.STRUCTURED),
       schema: apiSafeSchema(ResponseSchema),
       prompt: `You are categorising employees of ${stringify(companyName)} into departments and seniority levels for an org chart.
 

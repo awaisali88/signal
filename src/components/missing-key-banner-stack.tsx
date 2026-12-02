@@ -1,3 +1,4 @@
+import { connection } from "next/server";
 import { INTEGRATIONS } from "@/lib/integrations";
 import { MissingKeyBanner } from "@/components/missing-key-banner";
 
@@ -12,8 +13,13 @@ import { MissingKeyBanner } from "@/components/missing-key-banner";
  *
  * Optional integrations are not banner-worthy — those surface in the
  * /settings integrations panel instead.
+ *
+ * `connection()` makes this read the environment at request time. Without it
+ * Next prerenders the root layout during `next build`, where a Docker build
+ * has none of the server secrets, and every banner gets frozen as "missing".
  */
-export function MissingKeyBannerStack() {
+export async function MissingKeyBannerStack() {
+  await connection();
   const missingRequired = INTEGRATIONS.filter((integration) => {
     if (integration.severity !== "required") return false;
     return integration.envVars.some((name) => !process.env[name]);

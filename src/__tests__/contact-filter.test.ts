@@ -16,7 +16,10 @@ vi.mock("ai", async (importOriginal) => ({
   ...(await importOriginal<typeof import("ai")>()),
   generateObject: (...args: unknown[]) => generateObjectMock(...args),
 }));
-vi.mock("@ai-sdk/anthropic", () => ({ anthropic: () => "model" }));
+vi.mock("@/lib/ai/provider", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/ai/provider")>()),
+  getModel: () => "model",
+}));
 // llmTimeout() returns AbortSignal.timeout(...), whose pending timer outlives a
 // test that throws before the SDK consumes the signal — vitest then attributes
 // the abort to the test and fails it. The timeout is not what is under test.
@@ -83,7 +86,9 @@ function reply(judged: unknown[]) {
   });
 }
 
-beforeEach(() => { generateObjectMock.mockReset(); });
+beforeEach(() => {
+  generateObjectMock.mockReset();
+});
 
 describe("filterContactsByCompany", () => {
   it("returns a verdict for every candidate", async () => {
@@ -431,24 +436,45 @@ describe("findPeopleOnDomain page discovery", () => {
 it("surfaces failed page extraction in strict accounting mode", async () => {
   fetchMock.mockResolvedValue({ ok: false });
   extractMock.mockResolvedValue({ success: false });
-  await expect(findPeopleOnDomain("acme.com", "Acme", { strict: true })).rejects.toThrow("Domain pages unavailable");
+  await expect(
+    findPeopleOnDomain("acme.com", "Acme", { strict: true }),
+  ).rejects.toThrow("Domain pages unavailable");
 });
 it("surfaces failed people extraction in strict accounting mode", async () => {
   fetchMock.mockResolvedValue({ ok: false });
-  extractMock.mockResolvedValue({ success: true, url: "https://acme.com/team", data: { content: "team ".repeat(100) } });
+  extractMock.mockResolvedValue({
+    success: true,
+    url: "https://acme.com/team",
+    data: { content: "team ".repeat(100) },
+  });
   generateObjectMock.mockRejectedValue(new Error("Extraction unavailable"));
-  await expect(findPeopleOnDomain("acme.com", "Acme", { strict: true })).rejects.toThrow("Extraction unavailable");
+  await expect(
+    findPeopleOnDomain("acme.com", "Acme", { strict: true }),
+  ).rejects.toThrow("Extraction unavailable");
 });
 
 it("inspects short nonempty pages before treating them as successful sources", async () => {
   fetchMock.mockResolvedValue({ ok: false });
-  extractMock.mockResolvedValue({ success: true, url: "https://acme.com/team", data: { content: "Alice Smith, engineer at Acme." } });
-  generateObjectMock.mockResolvedValue({ object: { people: [] }, usage: { inputTokens: 1, outputTokens: 1 } });
+  extractMock.mockResolvedValue({
+    success: true,
+    url: "https://acme.com/team",
+    data: { content: "Alice Smith, engineer at Acme." },
+  });
+  generateObjectMock.mockResolvedValue({
+    object: { people: [] },
+    usage: { inputTokens: 1, outputTokens: 1 },
+  });
   await findPeopleOnDomain("acme.com", "Acme", { strict: true });
   expect(generateObjectMock).toHaveBeenCalled();
 });
 it("does not treat empty successful fetches as researched pages", async () => {
   fetchMock.mockResolvedValue({ ok: false });
-  extractMock.mockResolvedValue({ success: true, url: "https://acme.com/team", data: { content: "" } });
-  await expect(findPeopleOnDomain("acme.com", "Acme", { strict: true })).rejects.toThrow("Domain pages unavailable");
+  extractMock.mockResolvedValue({
+    success: true,
+    url: "https://acme.com/team",
+    data: { content: "" },
+  });
+  await expect(
+    findPeopleOnDomain("acme.com", "Acme", { strict: true }),
+  ).rejects.toThrow("Domain pages unavailable");
 });

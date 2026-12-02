@@ -1,6 +1,6 @@
 import { KnownDiscoveryFailure } from "./discovery-failure";
 import { readBodyCapped, safeFetch } from "@/lib/safe-fetch";
-import { anthropic } from "@ai-sdk/anthropic";
+import { getModel } from "@/lib/ai/provider";
 import { generateObject } from "ai";
 import { llmTimeout } from "@/lib/utils/timeout";
 import { z } from "zod";
@@ -201,10 +201,16 @@ export async function findPeopleOnDomain(
         includeLinks: false,
         timeout: 8000,
       });
-      if (result.providerOutcomeUncertain || (!result.success && !result.noBillableWork)) uncertainFetch = true;
+      if (
+        result.providerOutcomeUncertain ||
+        (!result.success && !result.noBillableWork)
+      )
+        uncertainFetch = true;
       if (
         result.success &&
-        (options.strict ? result.data.content.trim().length > 0 : result.data.content.length > 200) &&
+        (options.strict
+          ? result.data.content.trim().length > 0
+          : result.data.content.length > 200) &&
         !result.url.includes("/404")
       ) {
         return { url: result.url, content: result.data.content };
@@ -221,7 +227,10 @@ export async function findPeopleOnDomain(
 
   if (scrapedContent.length === 0) {
     if (options.strict) {
-      if (uncertainFetch || results.some(result => result.status === "rejected"))
+      if (
+        uncertainFetch ||
+        results.some((result) => result.status === "rejected")
+      )
         throw new Error("Domain pages unavailable");
       throw new KnownDiscoveryFailure("Domain pages unavailable");
     }
@@ -236,7 +245,7 @@ export async function findPeopleOnDomain(
   try {
     const { object, usage } = await generateObject({
       abortSignal: llmTimeout(),
-      model: anthropic(MODELS.LIGHT),
+      model: getModel(MODELS.LIGHT),
       schema: apiSafeSchema(
         z.object({
           people: z.array(
@@ -420,7 +429,7 @@ export async function filterContactsByCompany(
   try {
     const { object, usage } = await generateObject({
       abortSignal: llmTimeout(),
-      model: anthropic(MODELS.LIGHT),
+      model: getModel(MODELS.LIGHT),
       schema: apiSafeSchema(
         z.object({
           judged: z.array(

@@ -1,5 +1,9 @@
 import * as cheerio from "cheerio";
-import { anthropic } from "@ai-sdk/anthropic";
+import {
+  getModel,
+  missingAIKeyEnv,
+  stagehandModelOptions,
+} from "@/lib/ai/provider";
 import { generateObject } from "ai";
 import { z } from "zod";
 import { apiSafeSchema } from "@/lib/ai/api-safe-schema";
@@ -487,7 +491,7 @@ async function extractJobsFromText(
   try {
     const { object, usage } = await generateObject({
       abortSignal: llmTimeout(),
-      model: anthropic(MODELS.LIGHT),
+      model: getModel(MODELS.LIGHT),
       schema: apiSafeSchema(
         z.object({
           jobs: z.array(
@@ -551,13 +555,13 @@ async function scrapeHiringDataWithBrowser(
 ): Promise<HiringScrapeResult> {
   const apiKey = process.env.BROWSERBASE_API_KEY;
   const projectId = process.env.BROWSERBASE_PROJECT_ID;
-  const anthropicKey = process.env.ANTHROPIC_API_KEY;
+  const missingAIKey = missingAIKeyEnv();
 
-  if (!apiKey || !projectId || !anthropicKey) {
+  if (!apiKey || !projectId || missingAIKey) {
     const missing = [
       !apiKey && "BROWSERBASE_API_KEY",
       !projectId && "BROWSERBASE_PROJECT_ID",
-      !anthropicKey && "ANTHROPIC_API_KEY",
+      missingAIKey,
     ]
       .filter(Boolean)
       .join(", ");
@@ -570,7 +574,7 @@ async function scrapeHiringDataWithBrowser(
     env: "BROWSERBASE",
     apiKey,
     projectId,
-    model: { modelName: `anthropic/${MODELS.BROWSER}`, apiKey: anthropicKey },
+    ...(await stagehandModelOptions()),
     disablePino: true,
   });
 

@@ -3,7 +3,7 @@ import { toolOperationKey } from "@/lib/billing/tool-operation-key";
 import { getCurrentIdentity } from "@/lib/auth/identity";
 import { actingUserId } from "@/lib/auth/acting-user";
 import { isHostedMode } from "@/lib/auth/workspace";
-import { anthropic } from "@ai-sdk/anthropic";
+import { getModel } from "@/lib/ai/provider";
 import { generateObject, tool } from "ai";
 import { z } from "zod";
 import { apiSafeSchema } from "@/lib/ai/api-safe-schema";
@@ -674,7 +674,7 @@ export const discoverCompanies = tool({
     const { object: extracted, usage } = await generateObject({
       // K17: without a timeout a hung extraction pins the whole tool call.
       abortSignal: llmTimeout(),
-      model: anthropic(MODELS.LIGHT),
+      model: getModel(MODELS.LIGHT),
       schema: apiSafeSchema(
         z.object({
           companies: z.array(

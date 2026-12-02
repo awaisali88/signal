@@ -45,9 +45,11 @@ export function isJobRequestAuthorized(request: Request): boolean {
 /**
  * Base URL for the tick's self-invocation of /api/jobs/run.
  * NEXT_PUBLIC_APP_URL wins over VERCEL_URL: deployment-protected previews
- * reject unauthenticated fetches to their *.vercel.app URL.
+ * reject unauthenticated fetches to their *.vercel.app URL. JOBS_BASE_URL wins
+ * over both: in Docker the public URL (host port) differs from the in-container one.
  */
 export function getBaseUrl(): string {
+  if (process.env.JOBS_BASE_URL) return process.env.JOBS_BASE_URL;
   if (process.env.NEXT_PUBLIC_APP_URL) return process.env.NEXT_PUBLIC_APP_URL;
   if (process.env.VERCEL_URL) return `https://${process.env.VERCEL_URL}`;
   return "http://localhost:3000";

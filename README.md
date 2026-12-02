@@ -65,7 +65,7 @@ It's built for teams that want a CRM-adjacent tool they can read, fork, self-hos
 
 - **Framework** — Next.js 16 (App Router) + React 19 + TypeScript
 - **Database** — Supabase (Postgres + Auth + RLS)
-- **AI** — Anthropic Claude via `@ai-sdk/anthropic` and the Vercel AI SDK
+- **AI** — Anthropic, OpenAI or OpenRouter via the Vercel AI SDK, switched with `AI_PROVIDER` (see [docs/self-host-docker.md](./docs/self-host-docker.md))
 - **Automation** — Browserbase + Stagehand for browser tasks
 - **Email** — your own Gmail (app password) for sending, IMAP for reply tracking
 - **Jobs** — Postgres job queue (in-repo) driven by Vercel Cron or pg_cron
@@ -101,7 +101,7 @@ cp .env.example .env
 docker compose up -d
 ```
 
-Signal does not bundle Supabase in the compose file — bring your own (hosted Supabase project or local `supabase start`). See [`docs/setup.md`](./docs/setup.md) for the full walkthrough.
+Signal does not bundle Supabase in the compose file — bring your own (hosted Supabase project or local `supabase start`). See [`docs/setup.md`](./docs/setup.md) for the full walkthrough, or [`docs/self-host-docker.md`](./docs/self-host-docker.md) to run the app and a dedicated local Supabase stack together with `bash scripts/docker-local.sh`.
 
 <br />
 

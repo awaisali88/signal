@@ -18,7 +18,10 @@ vi.mock("ai", async (importOriginal) => ({
   ...(await importOriginal<typeof import("ai")>()),
   generateObject: (...args: unknown[]) => generateObjectMock(...args),
 }));
-vi.mock("@ai-sdk/anthropic", () => ({ anthropic: () => "model" }));
+vi.mock("@/lib/ai/provider", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/ai/provider")>()),
+  getModel: () => "model",
+}));
 // llmTimeout() returns AbortSignal.timeout(...), whose pending timer outlives a
 // test that throws before the SDK consumes the signal, and vitest then
 // attributes the abort to the test. The timeout is not what is under test.

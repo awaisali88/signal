@@ -1,4 +1,8 @@
-import { anthropic } from "@ai-sdk/anthropic";
+import {
+  getModel,
+  missingAIKeyEnv,
+  stagehandModelOptions,
+} from "@/lib/ai/provider";
 import { generateObject } from "ai";
 import { apiSafeJsonSchema } from "@/lib/ai/api-safe-schema";
 import { MODELS } from "@/lib/ai/models";
@@ -101,12 +105,12 @@ async function executeStep(
       const url = resolveArgs({ url: step.url }, scope).url as string;
       const apiKey = process.env.BROWSERBASE_API_KEY;
       const projectId = process.env.BROWSERBASE_PROJECT_ID;
-      const anthropicKey = process.env.ANTHROPIC_API_KEY;
-      if (!apiKey || !projectId || !anthropicKey) {
+      const missingAIKey = missingAIKeyEnv();
+      if (!apiKey || !projectId || missingAIKey) {
         const missing = [
           !apiKey && "BROWSERBASE_API_KEY",
           !projectId && "BROWSERBASE_PROJECT_ID",
-          !anthropicKey && "ANTHROPIC_API_KEY",
+          missingAIKey,
         ]
           .filter(Boolean)
           .join(", ");
@@ -117,10 +121,7 @@ async function executeStep(
         env: "BROWSERBASE",
         apiKey,
         projectId,
-        model: {
-          modelName: step.model ?? `anthropic/${MODELS.BROWSER}`,
-          apiKey: anthropicKey,
-        },
+        ...(await stagehandModelOptions(step.model)),
         disablePino: true,
       });
       try {
@@ -209,7 +210,7 @@ async function executeStep(
       // and whose spend was invisible in the cost center.
       const { object, usage } = await generateObject({
         abortSignal: llmTimeout(),
-        model: anthropic(step.model ?? MODELS.LIGHT),
+        model: getModel(step.model ?? MODELS.LIGHT),
         schema: apiSafeJsonSchema(step.schema),
         prompt: `${step.prompt}\n\n---\n\n${source.slice(0, 30_000)}`,
       });

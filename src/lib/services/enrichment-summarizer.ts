@@ -1,4 +1,4 @@
-import { anthropic } from "@ai-sdk/anthropic";
+import { getModel } from "@/lib/ai/provider";
 import { generateObject } from "ai";
 import { llmTimeout } from "@/lib/utils/timeout";
 import { z } from "zod";
@@ -51,7 +51,7 @@ export async function summarizeWebsite(input: {
   try {
     const { object, usage } = await generateObject({
       abortSignal: llmTimeout(),
-      model: anthropic(MODEL_ID),
+      model: getModel(MODEL_ID),
       schema: apiSafeSchema(
         z.object({
           summary: z
@@ -184,7 +184,7 @@ export async function summarizePerson(
   try {
     const { object, usage } = await generateObject({
       abortSignal: llmTimeout(),
-      model: anthropic(MODEL_ID),
+      model: getModel(MODEL_ID),
       schema: apiSafeSchema(
         z.object({
           summary: z
@@ -273,7 +273,7 @@ export async function summarizeSearchResults<T extends SearchResultLike>(
   try {
     const { object, usage } = await generateObject({
       abortSignal: llmTimeout(),
-      model: anthropic(MODEL_ID),
+      model: getModel(MODEL_ID),
       schema: apiSafeSchema(
         z.object({
           summaries: z.array(
