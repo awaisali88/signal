@@ -25,7 +25,8 @@ OPENROUTER_API_KEY=sk-or-...
 
 Only the active provider's key is needed. Per-task models can be overridden with
 `AI_MODEL_CHAT`, `AI_MODEL_AGENT`, `AI_MODEL_EMAIL`, `AI_MODEL_STRUCTURED`,
-`AI_MODEL_BROWSER` and `AI_MODEL_LIGHT`; defaults are in
+`AI_MODEL_BROWSER`, `AI_MODEL_LIGHT` and `AI_MODEL_JUDGE` (the contact
+employer check; keep it on a strong model); defaults are in
 [`src/lib/ai/provider.ts`](../src/lib/ai/provider.ts). `OPENAI_BASE_URL` points the
 OpenAI provider at any OpenAI-compatible endpoint (Azure, LiteLLM, vLLM, Ollama).
 

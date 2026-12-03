@@ -16,6 +16,7 @@ const ENV_KEYS = [
   "AI_PROVIDER",
   "AI_MODEL_LIGHT",
   "AI_MODEL_CHAT",
+  "AI_MODEL_JUDGE",
   "ANTHROPIC_API_KEY",
   "OPENAI_API_KEY",
   "OPENROUTER_API_KEY",
@@ -45,6 +46,16 @@ describe("AI provider switch", () => {
 
     setEnv({ AI_PROVIDER: "openai" });
     expect(MODELS.CHAT).toBe(DEFAULT_MODELS.openai.CHAT);
+  });
+
+  it("keeps the employer judge off the cheap LIGHT model by default", () => {
+    // Overriding LIGHT to a nano-class model must not take the judge with it.
+    for (const provider of ["anthropic", "openai", "openrouter"] as const) {
+      setEnv({ AI_PROVIDER: provider, AI_MODEL_LIGHT: "openai/gpt-5-nano" });
+      expect(MODELS.JUDGE).toBe(DEFAULT_MODELS[provider].STRUCTURED);
+    }
+    setEnv({ AI_PROVIDER: "openrouter", AI_MODEL_JUDGE: "openai/gpt-5.5" });
+    expect(MODELS.JUDGE).toBe("openai/gpt-5.5");
   });
 
   it("honours per-role overrides", () => {

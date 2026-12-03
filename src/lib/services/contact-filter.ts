@@ -398,6 +398,56 @@ export async function filterContactsByCompany(
   company: CompanyContext,
   candidates: CandidateContact[],
 ): Promise<VerifiedContact[]> {
+  if (candidates.length <= JUDGE_BATCH_SIZE) {
+    return judgeBatch(company, candidates);
+  }
+
+  // One call over ~50 candidates, each with up to 1800 characters of page
+  // text, ran past the 90s LLM timeout on small models, and a timeout leaves
+  // every candidate "affiliation check unavailable": a whole run of strangers
+  // stored unjudged. Smaller batches finish, and one failing batch only costs
+  // its own candidates.
+  const batches: CandidateContact[][] = [];
+  for (let i = 0; i < candidates.length; i += JUDGE_BATCH_SIZE) {
+    batches.push(candidates.slice(i, i + JUDGE_BATCH_SIZE));
+  }
+  const results: VerifiedContact[] = [];
+  for (let i = 0; i < batches.length; i += JUDGE_CONCURRENCY) {
+    const wave = batches.slice(i, i + JUDGE_CONCURRENCY);
+    const judged = await Promise.all(
+      wave.map((batch) => judgeBatch(company, batch)),
+    );
+    judged.forEach((batchResult, w) => {
+      const offset = (i + w) * JUDGE_BATCH_SIZE;
+      for (const v of batchResult)
+        results.push({ ...v, index: v.index + offset });
+    });
+  }
+  return results;
+}
+
+/**
+ * A short plain-text summary of what the company does. A name like "SPAN" or
+ * "Weave" belongs to several companies; with industry and location unknown,
+ * this is what tells the judge a logistics firm from an electrical-panel maker.
+ */
+function aboutCompany(description: string | null | undefined): string {
+  const text = (description ?? "")
+    .replace(/^#+\s*/gm, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  return text ? text.slice(0, 300) : "unknown";
+}
+
+/** Candidates judged per LLM call; see filterContactsByCompany. */
+export const JUDGE_BATCH_SIZE = 12;
+/** Batches judged at once, kept low for providers that cap in-flight requests. */
+const JUDGE_CONCURRENCY = 3;
+
+async function judgeBatch(
+  company: CompanyContext,
+  candidates: CandidateContact[],
+): Promise<VerifiedContact[]> {
   if (candidates.length === 0) return [];
 
   const indexed = candidates.map((c, originalIndex) => ({
@@ -429,7 +479,11 @@ export async function filterContactsByCompany(
   try {
     const { object, usage } = await generateObject({
       abortSignal: llmTimeout(),
-      model: getModel(MODELS.LIGHT),
+      // Not LIGHT: telling two companies with the same name apart from a
+      // headline and an About line is beyond the small models. gpt-5-nano and
+      // gemini-3.1-flash-lite both verified Weave Communications staff (2019
+      // hires) for a 25-person Weave founded in 2024.
+      model: getModel(MODELS.JUDGE),
       schema: apiSafeSchema(
         z.object({
           judged: z.array(
@@ -482,6 +536,7 @@ Target company:
 - Domain: ${stringify(company.domain || "unknown")}
 - Industry: ${stringify(company.industry || "unknown")}
 - Location: ${stringify(company.location || "unknown")}
+- About: ${stringify(aboutCompany(company.description))}
 
 Candidates (scraped from LinkedIn results):
 ${wrapUntrusted(summaries)}
@@ -494,7 +549,8 @@ Return a verdict for EVERY candidate. Use exactly four verdicts:
 
 - "verified": the evidence places them at the target company with no end date, or an explicit Present or Current.
 - "former_employee": the evidence places them at the target company with an END DATE in the past, or the text says prev or ex. They really did work there, and they do not now.
-- "rejected": the evidence positively places them at a DIFFERENT employer and never mentions the target company. A full experience listing that names other companies and never names the target is positive evidence of absence, not missing evidence. Similarly-named but different companies belong here ("Dixons Carphone" is NOT "Dixons Estate Agents"). Use the domain and industry to disambiguate.
+- "rejected": the evidence positively places them at a DIFFERENT employer and never mentions the target company. A full experience listing that names other companies and never names the target is positive evidence of absence, not missing evidence. Similarly-named but different companies belong here ("Dixons Carphone" is NOT "Dixons Estate Agents"). Use the domain, industry, location and About line to disambiguate.
+- A shared name is not a shared employer. Before "verified", check that what the candidate's page shows (their role, their industry, the company's location or product) fits the About line. If it describes a different business with the same name, for example a US electrical-panel maker called "SPAN" when the target is a Dubai warehouse-automation firm called "SPAN", the verdict is "rejected", however exactly the name matches.
 - "uncertain": the evidence does not settle it. Use this when the page text is "(none)" or is only a headline naming no employer. Do not reach for "rejected" on thin evidence: at small companies most people never mention their employer anywhere we can see.
 
 When the page shows several roles, prefer the most recent. If the headline names one employer and a dated block names another, the one marked Present or Current wins.
@@ -512,9 +568,9 @@ Also report which employer you actually saw and what dates, so a human can audit
       operation: "contact-filter",
       tokens_input: usage.inputTokens ?? 0,
       tokens_output: usage.outputTokens ?? 0,
-      estimated_cost_usd: estimateClaudeCostFromUsage("haiku", usage),
+      estimated_cost_usd: estimateClaudeCostFromUsage("sonnet", usage),
       metadata: {
-        model: "claude-haiku-4-5",
+        model: MODELS.JUDGE,
         companyName: company.name,
         candidateCount: indexed.length,
         verifiedCount: object.judged.filter((v) => v.verdict === "verified")

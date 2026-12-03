@@ -37,7 +37,8 @@ export type ModelRole =
   | "EMAIL"
   | "BROWSER"
   | "STRUCTURED"
-  | "LIGHT";
+  | "LIGHT"
+  | "JUDGE";
 
 export const MODEL_ROLES: readonly ModelRole[] = [
   "AGENT",
@@ -46,6 +47,7 @@ export const MODEL_ROLES: readonly ModelRole[] = [
   "BROWSER",
   "STRUCTURED",
   "LIGHT",
+  "JUDGE",
 ] as const;
 
 /**
@@ -61,6 +63,7 @@ export const DEFAULT_MODELS: Record<AIProvider, Record<ModelRole, string>> = {
     BROWSER: "claude-sonnet-4-6",
     STRUCTURED: "claude-sonnet-4-6",
     LIGHT: "claude-haiku-4-5-20251001",
+    JUDGE: "claude-sonnet-4-6",
   },
   openai: {
     AGENT: "gpt-5.5",
@@ -69,6 +72,7 @@ export const DEFAULT_MODELS: Record<AIProvider, Record<ModelRole, string>> = {
     BROWSER: "gpt-5.5",
     STRUCTURED: "gpt-5.5",
     LIGHT: "gpt-5.4-mini",
+    JUDGE: "gpt-5.5",
   },
   openrouter: {
     AGENT: "anthropic/claude-sonnet-4.6",
@@ -77,6 +81,7 @@ export const DEFAULT_MODELS: Record<AIProvider, Record<ModelRole, string>> = {
     BROWSER: "anthropic/claude-sonnet-4.6",
     STRUCTURED: "anthropic/claude-sonnet-4.6",
     LIGHT: "anthropic/claude-haiku-4.5",
+    JUDGE: "anthropic/claude-sonnet-4.6",
   },
 };
 

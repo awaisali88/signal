@@ -22,6 +22,7 @@ import {
   type AffiliationSource,
 } from "@/lib/services/affiliation";
 import { titleMatchesAny } from "@/lib/services/title-match";
+import { repairDomainDerivedName } from "@/lib/services/company-name";
 
 /**
  * The one path contacts are discovered through.
@@ -201,7 +202,9 @@ export async function findContactsForOrganization(
 
   const { data: org, error: orgError } = await supabase
     .from("organizations")
-    .select("id, name, domain, industry, location, description")
+    .select(
+      "id, name, domain, industry, location, description, enrichment_data",
+    )
     .eq("id", organizationId)
     .single();
 
@@ -210,6 +213,10 @@ export async function findContactsForOrganization(
       `Organization not found: ${orgError?.message ?? "unknown"}`,
     );
   }
+
+  // Search quotes the company name on LinkedIn, where nobody works at
+  // "Span-group" (the label taken from span-group.com), only at "SPAN".
+  org.name = await repairDomainDerivedName(supabase, org);
 
   const empty = (error: string): ContactDiscoveryResult => ({
     noBillableWork: true,
@@ -325,7 +332,9 @@ export async function findContactsForOrganization(
   let domainSourceSucceeded = false;
   if (org.domain) {
     try {
-      const domainPeople = await findPeopleOnDomain(org.domain, org.name, { strict: isHostedMode() });
+      const domainPeople = await findPeopleOnDomain(org.domain, org.name, {
+        strict: isHostedMode(),
+      });
       domainSourceSucceeded = true;
       for (const dp of domainPeople) {
         const linkedinUrl = dp.linkedinUrl
@@ -636,7 +645,9 @@ export async function findContactsForOrganization(
 
   return {
     sourcesUncertain,
-    sourcesSucceeded: Number(domainSourceSucceeded) + searchResults.filter(search => !("error" in search)).length,
+    sourcesSucceeded:
+      Number(domainSourceSucceeded) +
+      searchResults.filter((search) => !("error" in search)).length,
     organizationId,
     companyName: org.name,
     contacts,

@@ -22,5 +22,8 @@ export const MODELS = Object.defineProperties(
     BROWSER: role("BROWSER"),
     STRUCTURED: role("STRUCTURED"),
     LIGHT: role("LIGHT"),
+    // Deciding whether a LinkedIn profile works at the target company, not a
+    // namesake. Kept apart from LIGHT/STRUCTURED so those can stay cheap.
+    JUDGE: role("JUDGE"),
   },
 );

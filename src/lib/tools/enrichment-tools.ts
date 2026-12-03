@@ -8,6 +8,10 @@ import { tool } from "ai";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import {
+  repairDomainDerivedName,
+  type NamedOrg,
+} from "@/lib/services/company-name";
+import {
   callerHoldsOrganization,
   callerHoldsPerson,
   notFound,
@@ -623,13 +627,22 @@ async function enrichContactById(
   if (isHostedMode() && statusError)
     throw new Error("Could not read contact status");
   // Failed refreshes also retain old timestamps; they need work, not a success label.
-  const needsRetry = ["in_progress", "failed"].includes(statusRow?.enrichment_status ?? "");
+  const needsRetry = ["in_progress", "failed"].includes(
+    statusRow?.enrichment_status ?? "",
+  );
 
   const paidInput = {
-    identity: getCurrentIdentity() ?? { userId: session.userId, source: "web" as const },
+    identity: getCurrentIdentity() ?? {
+      userId: session.userId,
+      source: "web" as const,
+    },
     key: operationKey ?? null,
     kind: "contact.enrich",
-    request: { personId, linkedinUrl: linkedinUrl ?? null, twitterUrl: twitterUrl ?? null },
+    request: {
+      personId,
+      linkedinUrl: linkedinUrl ?? null,
+      twitterUrl: twitterUrl ?? null,
+    },
   };
 
   // New cache reads are free; existing operations must replay through billing.
@@ -682,10 +695,7 @@ async function enrichContactById(
       twitterFinal,
     );
   if (!isHostedMode()) return research();
-  return executePaidAction(
-    paidInput,
-    research,
-  );
+  return executePaidAction(paidInput, research);
 }
 
 async function researchContact(
@@ -1064,18 +1074,27 @@ export const enrichContacts = tool({
     // Resolve aliases before scheduling work or assigning paid child keys.
     const hosted = isHostedMode();
     let contactIds = hosted ? [...new Set(input.contactIds)] : input.contactIds;
-    if (hosted && (!deadlineAt || deadlineAt - Date.now() >= PER_CONTACT_CHUNK_ESTIMATE_MS)) {
+    if (
+      hosted &&
+      (!deadlineAt || deadlineAt - Date.now() >= PER_CONTACT_CHUNK_ESTIMATE_MS)
+    ) {
       const ids = contactIds;
-      const resolved = await Promise.allSettled(ids.map((id) =>
-        withTimeout(resolvePersonId(id), 5_000, `Resolve contact ${id}`),
-      ));
+      const resolved = await Promise.allSettled(
+        ids.map((id) =>
+          withTimeout(resolvePersonId(id), 5_000, `Resolve contact ${id}`),
+        ),
+      );
       const canonical = new Set<string>();
       resolved.forEach((result, index) => {
         if (result.status === "fulfilled") canonical.add(result.value);
-        else failed.push({
-          contactId: ids[index],
-          error: result.reason instanceof Error ? result.reason.message : "Contact lookup failed",
-        });
+        else
+          failed.push({
+            contactId: ids[index],
+            error:
+              result.reason instanceof Error
+                ? result.reason.message
+                : "Contact lookup failed",
+          });
       });
       contactIds = [...canonical];
     }
@@ -1539,7 +1558,9 @@ async function enrichCompanyById(
   errors?: string[];
 }> {
   const supabase = await createClient();
-  const organizationId = canonicalId ? companyIdOrLinkId : await resolveOrganizationId(companyIdOrLinkId);
+  const organizationId = canonicalId
+    ? companyIdOrLinkId
+    : await resolveOrganizationId(companyIdOrLinkId);
 
   const hosted = isHostedMode();
   const session = hosted ? await toolSession() : null;
@@ -1566,12 +1587,17 @@ async function enrichCompanyById(
     }
   }
 
-  const paidInput = hosted ? {
-    identity: getCurrentIdentity() ?? { userId: session!.userId, source: "web" as const },
-    key: operationKey ?? null,
-    kind: "company.enrich",
-    request: { organizationId, campaignId: campaignId ?? null },
-  } : null;
+  const paidInput = hosted
+    ? {
+        identity: getCurrentIdentity() ?? {
+          userId: session!.userId,
+          source: "web" as const,
+        },
+        key: operationKey ?? null,
+        kind: "company.enrich",
+        request: { organizationId, campaignId: campaignId ?? null },
+      }
+    : null;
 
   // Check recency -- skip only new free reads, never existing paid operations.
   const recent = await isRecentlyEnriched(
@@ -1622,10 +1648,7 @@ async function enrichCompanyById(
 
   const research = () => researchCompany(organizationId, org, icp);
   if (!hosted) return research();
-  return executePaidAction(
-    paidInput!,
-    research,
-  );
+  return executePaidAction(paidInput!, research);
 }
 
 async function researchCompany(
@@ -1636,6 +1659,14 @@ async function researchCompany(
   const exa = new ExaService();
   const extractor = new WebExtractionService();
   const errors: string[] = [];
+  const supabase = await createClient();
+
+  // A name derived from the domain ("Span-group") misleads every search below;
+  // the stored description usually says what the company calls itself.
+  org = {
+    ...org,
+    name: await repairDomainDerivedName(supabase, org as NamedOrg),
+  };
 
   // organizations.url is stored verbatim from LLM extraction, so "acme.com"
   // without a scheme is a routine value. new URL() throws on it, which used
@@ -1716,6 +1747,17 @@ async function researchCompany(
 
   if (websiteResult.status === "fulfilled" && websiteResult.value?.success) {
     const wd = websiteResult.value.data;
+    // The scraped site (og:site_name, title) names the company when the
+    // stored description did not.
+    org = {
+      ...org,
+      name: await repairDomainDerivedName(supabase, {
+        ...(org as NamedOrg),
+        enrichment_data: {
+          website: { title: wd.title, openGraph: wd.openGraph },
+        },
+      }),
+    };
     enrichmentData.website = {
       title: wd.title,
       description: wd.description,
@@ -1923,18 +1965,31 @@ export const enrichCompanies = tool({
     // or scheduling parallel work, so one company gets one charge per batch.
     const hosted = isHostedMode();
     let companyIds = hosted ? [...new Set(input.companyIds)] : input.companyIds;
-    if (hosted && (!deadlineAt || deadlineAt - Date.now() >= PER_COMPANY_TIMEOUT_MS)) {
+    if (
+      hosted &&
+      (!deadlineAt || deadlineAt - Date.now() >= PER_COMPANY_TIMEOUT_MS)
+    ) {
       const ids = companyIds;
-      const resolved = await Promise.allSettled(ids.map((id) =>
-        withTimeout(resolveOrganizationId(id), 5_000, `Resolve company ${id}`),
-      ));
+      const resolved = await Promise.allSettled(
+        ids.map((id) =>
+          withTimeout(
+            resolveOrganizationId(id),
+            5_000,
+            `Resolve company ${id}`,
+          ),
+        ),
+      );
       const canonical = new Set<string>();
       resolved.forEach((result, index) => {
         if (result.status === "fulfilled") canonical.add(result.value);
-        else failed.push({
-          companyId: ids[index],
-          error: result.reason instanceof Error ? result.reason.message : "Company lookup failed",
-        });
+        else
+          failed.push({
+            companyId: ids[index],
+            error:
+              result.reason instanceof Error
+                ? result.reason.message
+                : "Company lookup failed",
+          });
       });
       companyIds = [...canonical];
     }
@@ -2061,7 +2116,13 @@ export const findContacts = tool({
   description:
     "Find contacts at a specific company by searching for target titles on LinkedIn. When campaignId is provided, uses the campaign's ICP target titles and links contacts to the campaign. When used without a campaign, requires explicit titles. Hosted discovery uses a flat credit charge per company, including useful partial results; pre-provider refusals and completed total source failures cost zero. Reuse operationId when retrying an unresolved request; after a terminal zero-charge refusal or source failure, MCP needs a new operationId and web chat needs a new user message. Pass either companyId (campaign-organization link) or organizationId (direct).",
   inputSchema: z.object({
-    operationId: z.string().uuid().optional().describe("Required for hosted MCP: a stable UUID reused for retries of this request."),
+    operationId: z
+      .string()
+      .uuid()
+      .optional()
+      .describe(
+        "Required for hosted MCP: a stable UUID reused for retries of this request.",
+      ),
     companyId: z
       .string()
       .uuid()
@@ -2114,7 +2175,10 @@ export const findContacts = tool({
     const hosted = isHostedMode();
     const session = hosted ? await toolSession() : null;
     if (hosted && !session) throw new Error("Company not found");
-    const identity = getCurrentIdentity() ?? { userId: session?.userId ?? "", source: "web" as const };
+    const identity = getCurrentIdentity() ?? {
+      userId: session?.userId ?? "",
+      source: "web" as const,
+    };
 
     // Resolve target titles from campaign ICP or explicit input
     let targetTitles: string[] = input.titles || [];
@@ -2124,10 +2188,15 @@ export const findContacts = tool({
         .select("icp, user_id")
         .eq("id", input.campaignId)
         .single();
-      if (hosted && (error || !campaign || campaign.user_id !== session!.userId))
+      if (
+        hosted &&
+        (error || !campaign || campaign.user_id !== session!.userId)
+      )
         throw new Error("Campaign not found");
       const campaignIcp = campaign?.icp as Record<string, unknown> | null;
-      if (targetTitles.length === 0) targetTitles = (campaignIcp?.targetTitles as string[] | undefined) || [];
+      if (targetTitles.length === 0)
+        targetTitles =
+          (campaignIcp?.targetTitles as string[] | undefined) || [];
     }
 
     // Resolve the organization — either via the campaign link or directly.
@@ -2164,38 +2233,70 @@ export const findContacts = tool({
 
     if (hosted) {
       if (input.campaignId) {
-        const { data: link, error } = await supabase.from("campaign_organizations")
-          .select("id").eq("organization_id", orgId).eq("campaign_id", input.campaignId).maybeSingle();
+        const { data: link, error } = await supabase
+          .from("campaign_organizations")
+          .select("id")
+          .eq("organization_id", orgId)
+          .eq("campaign_id", input.campaignId)
+          .maybeSingle();
         if (error || !link) throw new Error("Company not found");
-      } else if (!(await callerHoldsOrganization(supabase, session!.userId, orgId))) {
+      } else if (
+        !(await callerHoldsOrganization(supabase, session!.userId, orgId))
+      ) {
         throw new Error("Company not found");
       }
     }
-    const result = await paidContactDiscovery({
-      identity,
-      key: toolOperationKey(identity.source, input.operationId, opts?.toolCallId),
-      request: {
-        organizationId: orgId, campaignId: input.campaignId ?? null,
-        titles: input.titles?.slice(0, 5) ?? null,
-        numResults: input.numResults, linkTeamPage: input.includeTeamPage ?? "matching",
+    const result = await paidContactDiscovery(
+      {
+        identity,
+        key: toolOperationKey(
+          identity.source,
+          input.operationId,
+          opts?.toolCallId,
+        ),
+        request: {
+          organizationId: orgId,
+          campaignId: input.campaignId ?? null,
+          titles: input.titles?.slice(0, 5) ?? null,
+          numResults: input.numResults,
+          linkTeamPage: input.includeTeamPage ?? "matching",
+        },
       },
-    }, async () => {
-      if (targetTitles.length === 0) return {
-        noBillableWork: true as const, sourcesSucceeded: 0, organizationId: orgId,
-        companyName: "", contacts: [], alreadyLinked: [], alreadyLinkedTotal: 0,
-        searchesRun: [], totalFound: 0, duplicatesSkipped: 0, verifiedCount: 0,
-        uncertainCount: 0, rejectedAsWrongCompany: 0, departedCount: 0,
-        affiliationUnchanged: 0, teamPageUnlinked: 0, targetTitles: [],
-        error: "No target titles provided. Pass titles explicitly or use a campaign with ICP targetTitles set.",
-      };
-      return { ...await findContactsForOrganization(supabase, {
-      organizationId: orgId,
-      campaignId: input.campaignId ?? null,
-      titles: targetTitles,
-      numResults: input.numResults,
-      linkTeamPage: input.includeTeamPage ?? "matching",
-    }), targetTitles: targetTitles.slice(0, 5) };
-    });
+      async () => {
+        if (targetTitles.length === 0)
+          return {
+            noBillableWork: true as const,
+            sourcesSucceeded: 0,
+            organizationId: orgId,
+            companyName: "",
+            contacts: [],
+            alreadyLinked: [],
+            alreadyLinkedTotal: 0,
+            searchesRun: [],
+            totalFound: 0,
+            duplicatesSkipped: 0,
+            verifiedCount: 0,
+            uncertainCount: 0,
+            rejectedAsWrongCompany: 0,
+            departedCount: 0,
+            affiliationUnchanged: 0,
+            teamPageUnlinked: 0,
+            targetTitles: [],
+            error:
+              "No target titles provided. Pass titles explicitly or use a campaign with ICP targetTitles set.",
+          };
+        return {
+          ...(await findContactsForOrganization(supabase, {
+            organizationId: orgId,
+            campaignId: input.campaignId ?? null,
+            titles: targetTitles,
+            numResults: input.numResults,
+            linkTeamPage: input.includeTeamPage ?? "matching",
+          })),
+          targetTitles: targetTitles.slice(0, 5),
+        };
+      },
+    );
 
     return {
       companyId: input.companyId,

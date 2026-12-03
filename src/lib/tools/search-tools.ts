@@ -21,6 +21,7 @@ import {
   isDirectoryTitle,
 } from "@/lib/services/directory-domains";
 import { ExaService, type SearchCategory } from "@/lib/services/exa-service";
+import { companyNameFromText } from "@/lib/services/company-name";
 import { resolveOrganizationDomain } from "@/lib/services/domain-resolver";
 import { WebExtractionService } from "@/lib/services/web-extraction-service";
 import {
@@ -188,12 +189,15 @@ export const searchCompanies = tool({
             seenDomains.add(domain);
           }
 
-          // Prefer a brand label derived from the apex domain over Exa's raw page
-          // <title>, which is often messy ("Mintlify - The Intelligent Knowledge
-          // Platform", "Introduction - Mintlify"). Title falls back to identifying
-          // directory listings only.
+          // Exa's raw page <title> is often messy ("Mintlify - The Intelligent
+          // Knowledge Platform"), so take only the piece of it that matches the
+          // domain ("Bespoke Software … | TulipTech" → "TulipTech"), falling back
+          // to a label derived from the apex domain. That fallback is a last
+          // resort: contact search quotes the name on LinkedIn, where nobody
+          // works at "Span-group", only at "SPAN".
           const name = domain
-            ? brandFromDomain(domain)
+            ? (companyNameFromText(domain, [result.title, result.summary]) ??
+              brandFromDomain(domain))
             : result.title || "Unknown";
 
           if (isDirectoryTitle(result.title || name)) {

@@ -18,7 +18,7 @@ vi.mock("ai", async (importOriginal) => ({
 }));
 vi.mock("@/lib/ai/provider", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/ai/provider")>()),
-  getModel: () => "model",
+  getModel: (id: string) => `model:${id}`,
 }));
 // llmTimeout() returns AbortSignal.timeout(...), whose pending timer outlives a
 // test that throws before the SDK consumes the signal — vitest then attributes
@@ -49,6 +49,7 @@ import {
   type CandidateContact,
   type CompanyContext,
 } from "@/lib/services/contact-filter";
+import { MODELS } from "@/lib/ai/models";
 
 const company: CompanyContext = {
   name: "Browserbase",
@@ -124,6 +125,16 @@ describe("filterContactsByCompany", () => {
       "uncertain",
       "verified",
     ]);
+  });
+
+  it("judges with the JUDGE model, not LIGHT", async () => {
+    // The smallest models verified Weave Communications staff as employees of
+    // an unrelated Weave, so the judge must not ride on AI_MODEL_LIGHT.
+    reply([]);
+    await filterContactsByCompany(company, candidates);
+    expect(generateObjectMock.mock.calls[0]?.[0]).toMatchObject({
+      model: `model:${MODELS.JUDGE}`,
+    });
   });
 
   it("judges candidates whose headline never names the employer", async () => {
@@ -238,6 +249,75 @@ describe("filterContactsByCompany", () => {
   });
 });
 
+describe("large candidate lists", () => {
+  const many: CandidateContact[] = Array.from({ length: 30 }, (_, i) => ({
+    name: `Person ${i}`,
+    title: "Engineer",
+    linkedinUrl: `https://www.linkedin.com/in/p${i}`,
+    rawHeadline: `Person ${i} - Engineer`,
+  }));
+
+  // Echo a verdict for every candidate in the batch the model was shown, so
+  // the test can check each one lands back on the right person.
+  function echoBatch(verdict: string) {
+    return ({ prompt }: { prompt: string }) => {
+      const indices = [
+        ...prompt.matchAll(/^\[(\d+)\] headline: Person (\d+)/gm),
+      ];
+      return Promise.resolve({
+        object: {
+          judged: indices.map(([, index, person]) => ({
+            index: Number(index),
+            name: `Person ${person}`,
+            title: "Engineer",
+            verdict,
+            evidence: `batch saw Person ${person}`,
+          })),
+        },
+        usage: { inputTokens: 1, outputTokens: 1 },
+      });
+    };
+  }
+
+  it("judges them in batches small enough to finish, mapped back to each person", async () => {
+    generateObjectMock.mockImplementation(echoBatch("verified"));
+
+    const out = await filterContactsByCompany(company, many);
+
+    // A single call over ~50 candidates timed out and left a whole run unjudged.
+    expect(generateObjectMock).toHaveBeenCalledTimes(3);
+    expect(out).toHaveLength(30);
+    for (const v of out) {
+      expect(v.name).toBe(`Person ${v.index}`);
+      expect(v.evidence).toBe(`batch saw Person ${v.index}`);
+    }
+    expect(out.map((v) => v.index).sort((a, b) => a - b)).toEqual(
+      Array.from({ length: 30 }, (_, i) => i),
+    );
+  });
+
+  it("only loses the verdicts of the batch that failed", async () => {
+    const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
+    const echo = echoBatch("verified");
+    generateObjectMock.mockImplementation((args: { prompt: string }) =>
+      /Person 12 /.test(args.prompt)
+        ? Promise.resolve({ object: null, usage: {} })
+        : echo(args),
+    );
+
+    const out = await filterContactsByCompany(company, many);
+
+    const unavailable = out
+      .filter((v) => v.verdict === "uncertain")
+      .map((v) => v.index);
+    expect(unavailable.sort((a, b) => a - b)).toEqual(
+      Array.from({ length: 12 }, (_, i) => i + 12),
+    );
+    expect(out.filter((v) => v.verdict === "verified")).toHaveLength(18);
+    quiet.mockRestore();
+  });
+});
+
 const withEvidence: CandidateContact[] = [
   {
     name: "Dana D",
@@ -267,6 +347,26 @@ describe("evidence in the prompt", () => {
     const prompt = generateObjectMock.mock.calls[0][0].prompt as string;
     expect(prompt).toContain("Chronicle Labs");
     expect(prompt).toContain("2026-07-23");
+  });
+
+  it("tells the judge what the company does, so a shared name can be told apart", async () => {
+    reply([]);
+    await filterContactsByCompany(
+      {
+        ...company,
+        name: "SPAN",
+        domain: "span-group.com",
+        industry: null,
+        location: null,
+        description:
+          "# SPAN\n\nSPAN is a Transportation, Logistics, Supply Chain and Storage company.",
+      },
+      withEvidence,
+    );
+    const prompt = generateObjectMock.mock.calls[0][0].prompt as string;
+    const about = prompt.split("\n").find((l) => l.startsWith("- About:"));
+    expect(about).toContain("SPAN is a Transportation, Logistics");
+    expect(about).not.toContain("#");
   });
 
   it("says the page text is missing rather than omitting the line", async () => {
